@@ -1,39 +1,49 @@
-name: Build Roselume Mod
-
+name: Build Turn on the light! Mod
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, '1.0.1' ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, '1.0.1' ]
   workflow_dispatch:
-
 jobs:
-  build:
+  build-forge-1-20-1:
     runs-on: ubuntu-latest
-
+    defaults:
+      run:
+        working-directory: forge-1.20.1
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.5'
-
-      - name: Build with Gradle
-        run: gradle build
-
-      - name: Upload built mod JAR
-        uses: actions/upload-artifact@v4
+          gradle-version: '8.8'
+      - run: gradle build --no-daemon
+      - run: mkdir -p dist && cp build/libs/turnonthelight-*.jar dist/
+      - uses: actions/upload-artifact@v4
         with:
-          name: roselume-1.20.1
-          path: |
-            build/libs/*.jar
-            !build/libs/*-sources.jar
-            !build/libs/*-slim.jar
+          name: turnonthelight-forge-1.20.1
+          path: forge-1.20.1/dist/*.jar
+
+  build-neoforge-1-21-1:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: neoforge-1.21.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+      - run: gradle build --no-daemon
+      - run: mkdir -p dist && cp build/libs/turnonthelight-*.jar dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: turnonthelight-neoforge-1.21.1
+          path: neoforge-1.21.1/dist/*.jar
