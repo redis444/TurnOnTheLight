@@ -16,6 +16,8 @@
   "turnonthelight.config.moveWholeStack.tooltip": "Переносить в левую руку весь стак факелов сразу, а не по 1 штуке.",
   "turnonthelight.config.autoReturnOnLight": "Убирать на свету",
   "turnonthelight.config.autoReturnOnLight.tooltip": "Автоматически возвращать факел обратно в инвентарь при выходе на свет.",
+  "turnonthelight.config.placeTorchWhenOffhandBusy": "Ставить факел, если левая рука занята",
+  "turnonthelight.config.placeTorchWhenOffhandBusy.tooltip": "Автоматически ставить факел под ноги в темноте, если в левой руке уже есть другой предмет.",
   "turnonthelight.config.preventOffhandPlacement": "Запрет установки из левой руки",
   "turnonthelight.config.preventOffhandPlacement.tooltip": "Запретить ставить факелы и фонари из левой руки (использовать только как фонарик).",
   "turnonthelight.config.playEquipSound": "Звук экипировки",

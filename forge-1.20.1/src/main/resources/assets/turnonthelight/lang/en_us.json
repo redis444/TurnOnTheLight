@@ -16,6 +16,8 @@
   "turnonthelight.config.moveWholeStack.tooltip": "Move the entire stack of torches to offhand instead of 1 item.",
   "turnonthelight.config.autoReturnOnLight": "Auto-Return on Light",
     "turnonthelight.config.autoReturnOnLight.tooltip": "Automatically return auto-equipped torches back to inventory in lit areas.",
+  "turnonthelight.config.placeTorchWhenOffhandBusy": "Place Torch When Offhand Busy",
+  "turnonthelight.config.placeTorchWhenOffhandBusy.tooltip": "Automatically place a torch at your feet in darkness when your offhand is occupied by another item.",
   "turnonthelight.config.preventOffhandPlacement": "Block Offhand Placement",
   "turnonthelight.config.preventOffhandPlacement.tooltip": "Prevent placing torches or lanterns from your offhand (handheld light only).",
   "turnonthelight.config.playEquipSound": "Equip Sound",
