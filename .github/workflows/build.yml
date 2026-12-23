@@ -1,9 +1,9 @@
 name: Build Turn on the light! Mod
 on:
   push:
-    branches: [ main, master, '1.0.1' ]
+    branches: [ main, master, '1.0.2' ]
   pull_request:
-    branches: [ main, master, '1.0.1' ]
+    branches: [ main, master, '1.0.2' ]
   workflow_dispatch:
 jobs:
   build-forge-1-20-1:

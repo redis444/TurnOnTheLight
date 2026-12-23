@@ -31,6 +31,7 @@ public class TurnOnTheLightConfig {
         public final ModConfigSpec.BooleanValue onlySurvivalOrAdventure;
         public final ModConfigSpec.BooleanValue moveWholeStack;
         public final ModConfigSpec.BooleanValue autoReturnOnLight;
+        public final ModConfigSpec.BooleanValue placeTorchWhenOffhandBusy;
         public final ModConfigSpec.BooleanValue preventOffhandPlacement;
         public final ModConfigSpec.BooleanValue playEquipSound;
         public final ModConfigSpec.IntValue manualUnequipCooldownMs;
@@ -81,6 +82,11 @@ public class TurnOnTheLightConfig {
                     .comment("Automatically return auto-equipped torches back to inventory in lit areas.")
                     .translation("turnonthelight.config.autoReturnOnLight")
                     .define("autoReturnOnLight", true);
+
+            placeTorchWhenOffhandBusy = builder
+                    .comment("Automatically place a torch at your feet in darkness when offhand is occupied.")
+                    .translation("turnonthelight.config.placeTorchWhenOffhandBusy")
+                    .define("placeTorchWhenOffhandBusy", true);
 
             preventOffhandPlacement = builder
                     .comment("Prevent placing torches or lanterns from the offhand slot (use offhand as a handheld light only).")

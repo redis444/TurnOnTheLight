@@ -3,6 +3,7 @@ package com.turnonthelight.server;
 import com.turnonthelight.TurnOnTheLightMod;
 import com.turnonthelight.config.TurnOnTheLightConfig;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,8 +13,14 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.entity.EntityEvent;
 import net.minecraftforge.event.entity.living.LivingEquipmentChangeEvent;
 import net.minecraftforge.event.entity.living.MobEffectEvent;
@@ -44,6 +51,7 @@ public class DarknessTorchHandler {
     private static volatile long lastTickAdvanceMs = 0L;
 
     private static final Map<UUID, Long> MANUAL_ACTION_COOLDOWN_UNTIL_MS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> AUTO_PLACE_COOLDOWN_UNTIL_MS = new ConcurrentHashMap<>();
     private static final Set<UUID> SKIP_NEXT_EQUIPMENT_EVENT = ConcurrentHashMap.newKeySet();
 
     private static boolean isServerPaused(MinecraftServer server) {
@@ -87,10 +95,14 @@ public class DarknessTorchHandler {
         ItemStack offhand = player.getOffhandItem();
 
         if (!offhand.isEmpty()) {
-            if (TurnOnTheLightConfig.COMMON.autoReturnOnLight.get()
-                    && TurnOnTheLightConfig.COMMON.isAllowedTorch(offhand.getItem())
-                    && !isPlayerInDarkness(player)) {
-                tryReturnTorchToInventory(player);
+            if (TurnOnTheLightConfig.COMMON.isAllowedTorch(offhand.getItem())) {
+                if (TurnOnTheLightConfig.COMMON.autoReturnOnLight.get() && !isPlayerInDarkness(player)) {
+                    tryReturnTorchToInventory(player);
+                }
+                return;
+            }
+            if (TurnOnTheLightConfig.COMMON.placeTorchWhenOffhandBusy.get() && isPlayerInDarkness(player)) {
+                tryPlaceTorchAtFeet(player);
             }
             return;
         }
@@ -122,6 +134,68 @@ public class DarknessTorchHandler {
             return true;
         }
         return level.isNight() && level.getBrightness(LightLayer.BLOCK, eyePos) <= threshold;
+    }
+
+    private static boolean canFitInMainInventory(Inventory inv, ItemStack stack) {
+        if (stack.isEmpty()) return true;
+        int rem = stack.getCount();
+        for (int i = 0; i < inv.items.size(); i++) {
+            ItemStack slot = inv.items.get(i);
+            if (slot.isEmpty()) return true;
+            if (ItemStack.isSameItemSameTags(slot, stack) && slot.getCount() < slot.getMaxStackSize()) {
+                rem -= (slot.getMaxStackSize() - slot.getCount());
+                if (rem <= 0) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void tryPlaceTorchAtFeet(ServerPlayer player) {
+        UUID uuid = player.getUUID();
+        long now = System.currentTimeMillis();
+        if (now < AUTO_PLACE_COOLDOWN_UNTIL_MS.getOrDefault(uuid, 0L)) return;
+        if (!player.onGround() || player.isInWater() || player.isInLava()) return;
+
+        Inventory inv = player.getInventory();
+        int slot = -1;
+        for (int i = 0; i < inv.items.size(); i++) {
+            ItemStack st = inv.items.get(i);
+            if (!st.isEmpty() && TurnOnTheLightConfig.COMMON.isAllowedTorch(st.getItem()) && st.getItem() instanceof BlockItem) {
+                slot = i; break;
+            }
+        }
+        if (slot < 0) return;
+
+        ItemStack src = inv.items.get(slot);
+        if (!(src.getItem() instanceof BlockItem bi)) return;
+
+        ServerLevel lvl = player.serverLevel();
+        BlockPos feet = BlockPos.containing(player.getX(), player.getY() + 0.1, player.getZ());
+        BlockPos below = feet.below();
+        if (!lvl.isLoaded(feet) || !lvl.isLoaded(below) || !lvl.mayInteract(player, feet)) return;
+        if (!lvl.getFluidState(feet).isEmpty()) return;
+
+        BlockState fs = lvl.getBlockState(feet);
+        if (!fs.isAir() && !fs.canBeReplaced()) return;
+
+        ItemStack one = src.copyWithCount(1);
+        BlockHitResult hit = new BlockHitResult(new Vec3(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5), Direction.UP, below, false);
+        BlockPlaceContext ctx = new BlockPlaceContext(lvl, player, InteractionHand.MAIN_HAND, one, hit);
+        if (!ctx.canPlace()) return;
+
+        BlockState ps = bi.getBlock().getStateForPlacement(ctx);
+        if (ps == null || !ps.canSurvive(lvl, feet) || !lvl.setBlock(feet, ps, 3)) return;
+
+        ps.getBlock().setPlacedBy(lvl, feet, ps, player, one);
+        if (!player.getAbilities().instabuild) {
+            src.shrink(1);
+            if (src.isEmpty()) inv.items.set(slot, ItemStack.EMPTY);
+            syncInventoryToClient(player);
+        }
+
+        AUTO_PLACE_COOLDOWN_UNTIL_MS.put(uuid, now + 500L);
+        SoundType st = ps.getSoundType(lvl, feet, player);
+        lvl.playSound(null, feet, st.getPlaceSound(), SoundSource.BLOCKS, (st.getVolume() + 1.0F) / 2.0F, st.getPitch() * 0.8F);
     }
 
     private static void tryEquipTorchFromInventory(ServerPlayer player) {
@@ -170,11 +244,17 @@ public class DarknessTorchHandler {
         ItemStack offhand = player.getOffhandItem();
         if (offhand.isEmpty()) return;
 
+        Inventory inv = player.getInventory();
+        if (!canFitInMainInventory(inv, offhand)) return;
         UUID uuid = player.getUUID();
         ItemStack toReturn = offhand.copy();
         SKIP_NEXT_EQUIPMENT_EVENT.add(uuid);
         player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-        player.getInventory().placeItemBackInInventory(toReturn);
+        inv.add(toReturn);
+        if (!toReturn.isEmpty()) {
+            SKIP_NEXT_EQUIPMENT_EVENT.add(uuid);
+            player.setItemInHand(InteractionHand.OFF_HAND, toReturn);
+        }
         syncInventoryToClient(player);
 
         if (TurnOnTheLightConfig.COMMON.playEquipSound.get()) {
@@ -228,7 +308,7 @@ public class DarknessTorchHandler {
         double maxDistSq = 100.0;
         for (ServerPlayer player : level.players()) {
             ItemStack offhand = player.getOffhandItem();
-            if (!offhand.isEmpty() && (!TurnOnTheLightConfig.COMMON.autoReturnOnLight.get() || !TurnOnTheLightConfig.COMMON.isAllowedTorch(offhand.getItem()))) {
+            if (!offhand.isEmpty() && (!TurnOnTheLightConfig.COMMON.autoReturnOnLight.get() || !TurnOnTheLightConfig.COMMON.isAllowedTorch(offhand.getItem())) && !TurnOnTheLightConfig.COMMON.placeTorchWhenOffhandBusy.get()) {
                 continue;
             }
             if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= maxDistSq) {
@@ -332,6 +412,7 @@ public class DarknessTorchHandler {
         if (event.getEntity() instanceof ServerPlayer player) {
             UUID uuid = player.getUUID();
             MANUAL_ACTION_COOLDOWN_UNTIL_MS.remove(uuid);
+            AUTO_PLACE_COOLDOWN_UNTIL_MS.remove(uuid);
             SKIP_NEXT_EQUIPMENT_EVENT.remove(uuid);
             evaluatePlayer(player);
         }
@@ -348,6 +429,7 @@ public class DarknessTorchHandler {
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         UUID uuid = event.getEntity().getUUID();
         MANUAL_ACTION_COOLDOWN_UNTIL_MS.remove(uuid);
+            AUTO_PLACE_COOLDOWN_UNTIL_MS.remove(uuid);
         SKIP_NEXT_EQUIPMENT_EVENT.remove(uuid);
     }
 
@@ -357,6 +439,7 @@ public class DarknessTorchHandler {
             for (ServerPlayer player : level.players()) {
                 UUID uuid = player.getUUID();
                 MANUAL_ACTION_COOLDOWN_UNTIL_MS.remove(uuid);
+            AUTO_PLACE_COOLDOWN_UNTIL_MS.remove(uuid);
                 SKIP_NEXT_EQUIPMENT_EVENT.remove(uuid);
             }
         }
@@ -382,7 +465,7 @@ public class DarknessTorchHandler {
                     if (level.players().isEmpty()) continue;
                     for (ServerPlayer player : level.players()) {
                         ItemStack offhand = player.getOffhandItem();
-                        if (offhand.isEmpty() || (TurnOnTheLightConfig.COMMON.autoReturnOnLight.get() && TurnOnTheLightConfig.COMMON.isAllowedTorch(offhand.getItem()))) {
+                        if (offhand.isEmpty() || (TurnOnTheLightConfig.COMMON.autoReturnOnLight.get() && TurnOnTheLightConfig.COMMON.isAllowedTorch(offhand.getItem())) || TurnOnTheLightConfig.COMMON.placeTorchWhenOffhandBusy.get()) {
                             evaluatePlayer(player);
                         }
                     }
@@ -396,6 +479,7 @@ public class DarknessTorchHandler {
     public static void onServerStopping(ServerStoppingEvent event) {
         serverSessionId++;
         MANUAL_ACTION_COOLDOWN_UNTIL_MS.clear();
+        AUTO_PLACE_COOLDOWN_UNTIL_MS.clear();
         SKIP_NEXT_EQUIPMENT_EVENT.clear();
     }
 }
